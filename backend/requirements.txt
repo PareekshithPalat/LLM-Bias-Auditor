@@ -1,0 +1,17 @@
+fastapi==0.116.1
+uvicorn==0.35.0
+sqlalchemy==2.0.43
+psycopg[binary]==3.2.13
+pydantic-settings==2.10.1
+celery[redis]==5.5.3
+redis==5.2.1
+httpx==0.28.1
+python-jose[cryptography]==3.5.0
+passlib[bcrypt]==1.7.4
+loguru==0.7.3
+prometheus-fastapi-instrumentator==7.1.0
+orjson==3.11.3
+numpy==2.3.3
+tenacity==9.1.2
+pytest==8.4.2
+vaderSentiment==3.3.2
