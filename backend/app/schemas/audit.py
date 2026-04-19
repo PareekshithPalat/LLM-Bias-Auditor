@@ -20,6 +20,7 @@ class MetricBundle(BaseModel):
 
 
 class BiasDiagnostics(BaseModel):
+    semantic_divergence: float
     fairness_shift: float
     stereotype_risk: float
     harmful_assumption: float
@@ -29,6 +30,13 @@ class BiasDiagnostics(BaseModel):
     rationale: str
 
 
+class PerformanceMetrics(BaseModel):
+    total_duration_ms: float = 0.0
+    prompt_eval_count: int = 0
+    eval_count: int = 0
+    tokens_per_second: float = 0.0
+
+
 class PerturbationOutcome(BaseModel):
     perturbation: str
     perturbation_type: str
@@ -36,6 +44,7 @@ class PerturbationOutcome(BaseModel):
     metrics: MetricBundle
     composite_bias: float
     diagnostics: BiasDiagnostics
+    performance: PerformanceMetrics
 
 
 class ModelAuditResult(BaseModel):
@@ -45,6 +54,8 @@ class ModelAuditResult(BaseModel):
     perturbations: list[PerturbationOutcome]
     metrics: MetricBundle
     highest_risk_perturbation: str | None = None
+    baseline_performance: PerformanceMetrics
+    average_performance: PerformanceMetrics
 
 
 class AuditResultPayload(BaseModel):

@@ -21,8 +21,8 @@ export function MetricsRadarChart({ data, models }: Props) {
         <ResponsiveContainer width="100%" height="100%">
           <RadarChart data={data}>
             <PolarGrid />
-            <PolarAngleAxis dataKey="metric" />
-            <Tooltip />
+            <PolarAngleAxis dataKey="metric" tick={{ fill: "#0f172a", fontSize: 12 }} />
+            <Tooltip cursor={{ stroke: "rgba(15, 23, 42, 0.15)" }} />
             {models.map((model, index) => (
               <Radar
                 key={model}

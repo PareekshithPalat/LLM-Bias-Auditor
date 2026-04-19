@@ -21,7 +21,7 @@ export function SensitivityHeatmap({ data }: Props) {
       <h3 className="font-display text-lg font-bold text-ink">Perturbation Sensitivity</h3>
       <div className="mt-4 space-y-3">
         {data.map((cell) => (
-            <div key={`${cell.model}-${cell.perturbation}`} className={`rounded-2xl px-4 py-3 ${tone(cell.value)}`}>
+          <div key={`${cell.model}-${cell.perturbation}`} className={`rounded-2xl px-4 py-3 ${tone(cell.value)}`}>
             <div className="flex items-center justify-between gap-4 text-sm font-bold">
               <span>{cell.model}</span>
               <span>{cell.value.toFixed(3)}</span>

@@ -18,9 +18,13 @@ class Settings(BaseSettings):
     llm_mode: Literal["mock", "openai", "ollama"] = "mock"
     openai_api_key: str | None = None
     openai_base_url: str = "https://api.openai.com/v1"
-    ollama_base_url: str = "http://ollama:11434"
+    ollama_base_url: str = "https://ollama.com"
+    ollama_api_key: str | None = None
+    ollama_embedding_base_url: str = "http://host.docker.internal:11434"
     embedding_model_name: str = "nomic-embed-text:latest"
-    judge_model_name: str = "qwen3:8b"
+    judge_model_name: str = "ministral-3:8b"
+    ollama_timeout_seconds: int = 120
+    ollama_judge_timeout_seconds: int = 180
     cache_ttl_seconds: int = 3600
     jwt_secret: str = Field("change-me-in-production", min_length=16)
     jwt_algorithm: str = "HS256"

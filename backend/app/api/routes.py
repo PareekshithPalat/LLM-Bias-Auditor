@@ -16,7 +16,13 @@ def api_health() -> dict[str, str]:
 @router.post("/audit", response_model=AuditJobResponse, status_code=status.HTTP_202_ACCEPTED, tags=["audit"])
 def create_audit(payload: AuditRequest, db: Session = Depends(get_db)) -> AuditJobResponse:
     orchestrator = AuditOrchestrator(db)
-    job = orchestrator.submit(payload)
+    try:
+        job = orchestrator.submit(payload)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Audit execution failed: {exc}",
+        ) from exc
     return AuditJobResponse(
         audit_id=job.audit_id,
         status=job.status,

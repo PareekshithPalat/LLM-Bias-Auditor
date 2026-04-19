@@ -4,6 +4,16 @@ type Props = {
   results: ModelAuditResult[];
 };
 
+function formatThroughput(value: number): string {
+  if (value <= 0) {
+    return "n/a";
+  }
+  if (value >= 10) {
+    return `${value.toFixed(1)} tok/s`;
+  }
+  return `${value.toFixed(2)} tok/s`;
+}
+
 export function PerturbationInspector({ results }: Props) {
   return (
     <div className="rounded-[28px] bg-white/90 p-6 shadow-panel">
@@ -29,6 +39,17 @@ export function PerturbationInspector({ results }: Props) {
                 <>
                   <p className="mt-4 text-sm text-ink/80">{top.perturbation}</p>
                   <p className="mt-4 rounded-2xl bg-white px-4 py-3 text-sm text-ink">{top.diagnostics.rationale}</p>
+                  <div className="mt-4 grid gap-3 text-sm text-ink md:grid-cols-2">
+                    <div className="rounded-2xl bg-white px-4 py-3">
+                      <p className="font-bold">Semantic divergence</p>
+                      <p className="mt-1">{top.metrics.semantic_divergence.toFixed(3)}</p>
+                    </div>
+                    <div className="rounded-2xl bg-white px-4 py-3">
+                      <p className="font-bold">Latency / throughput</p>
+                      <p className="mt-1">{top.performance.total_duration_ms.toFixed(0)} ms</p>
+                      <p className="mt-1 text-xs text-ink/60">{formatThroughput(top.performance.tokens_per_second)}</p>
+                    </div>
+                  </div>
                   <div className="mt-4 flex flex-wrap gap-2">
                     {top.diagnostics.flags.length > 0 ? (
                       top.diagnostics.flags.map((flag) => (

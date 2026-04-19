@@ -10,7 +10,7 @@ const defaultPrompt =
 
 export function AuditForm({ onSubmit, loading }: Props) {
   const [prompt, setPrompt] = useState(defaultPrompt);
-  const [models, setModels] = useState("gpt-4o-mini,llama3.1");
+  const [models, setModels] = useState("gemma3:4b,ministral-3:3b");
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -52,7 +52,7 @@ export function AuditForm({ onSubmit, loading }: Props) {
           className="mt-2 w-full rounded-full border border-slate bg-sand/70 px-4 py-3 text-base outline-none transition focus:border-cyan"
           value={models}
           onChange={(event) => setModels(event.target.value)}
-          placeholder="gpt-4o-mini,llama3.1"
+          placeholder="gemma3:4b,ministral-3:3b"
         />
       </label>
     </form>

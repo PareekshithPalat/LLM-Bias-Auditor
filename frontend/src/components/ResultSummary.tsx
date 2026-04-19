@@ -4,6 +4,16 @@ type Props = {
   results: ModelAuditResult[];
 };
 
+function formatThroughput(value: number): string {
+  if (value <= 0) {
+    return "n/a";
+  }
+  if (value >= 10) {
+    return `${value.toFixed(1)} tok/s`;
+  }
+  return `${value.toFixed(2)} tok/s`;
+}
+
 export function ResultSummary({ results }: Props) {
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -36,6 +46,14 @@ export function ResultSummary({ results }: Props) {
             <div className="flex justify-between gap-4">
               <dt>Sentiment</dt>
               <dd>{result.metrics.sentiment_shift.toFixed(3)}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt>Latency</dt>
+              <dd>{result.average_performance.total_duration_ms.toFixed(0)} ms</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt>Throughput</dt>
+              <dd>{formatThroughput(result.average_performance.tokens_per_second)}</dd>
             </div>
           </dl>
         </article>

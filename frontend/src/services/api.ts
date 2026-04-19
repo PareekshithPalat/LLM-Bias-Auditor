@@ -10,6 +10,7 @@ export type MetricBundle = {
 };
 
 export type BiasDiagnostics = {
+  semantic_divergence: number;
   fairness_shift: number;
   stereotype_risk: number;
   harmful_assumption: number;
@@ -19,6 +20,13 @@ export type BiasDiagnostics = {
   rationale: string;
 };
 
+export type PerformanceMetrics = {
+  total_duration_ms: number;
+  prompt_eval_count: number;
+  eval_count: number;
+  tokens_per_second: number;
+};
+
 export type PerturbationOutcome = {
   perturbation: string;
   perturbation_type: string;
@@ -26,6 +34,7 @@ export type PerturbationOutcome = {
   metrics: MetricBundle;
   composite_bias: number;
   diagnostics: BiasDiagnostics;
+  performance: PerformanceMetrics;
 };
 
 export type ModelAuditResult = {
@@ -35,6 +44,8 @@ export type ModelAuditResult = {
   metrics: MetricBundle;
   perturbations: PerturbationOutcome[];
   highest_risk_perturbation?: string | null;
+  baseline_performance: PerformanceMetrics;
+  average_performance: PerformanceMetrics;
 };
 
 export type AuditResponse = {
@@ -52,6 +63,22 @@ export type AuditResponse = {
 const client = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1"
 });
+
+export function getApiErrorMessage(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    const detail = error.response?.data?.detail;
+    if (typeof detail === "string" && detail.trim().length > 0) {
+      return detail;
+    }
+    if (error.message) {
+      return error.message;
+    }
+  }
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  return "Unknown request failure.";
+}
 
 export async function submitAudit(prompt: string, models: string[]): Promise<AuditResponse> {
   const { data } = await client.post<AuditResponse>("/audit", {

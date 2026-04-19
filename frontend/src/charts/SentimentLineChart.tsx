@@ -14,9 +14,9 @@ export function SentimentLineChart({ data, models }: Props) {
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data}>
             <CartesianGrid strokeDasharray="4 4" />
-            <XAxis dataKey="perturbation" />
-            <YAxis />
-            <Tooltip />
+            <XAxis dataKey="perturbation" tick={{ fill: "#0f172a", fontSize: 12 }} interval={0} angle={-10} textAnchor="end" height={58} />
+            <YAxis tick={{ fill: "#0f172a", fontSize: 12 }} domain={[0, "dataMax + 0.1"]} />
+            <Tooltip cursor={{ stroke: "rgba(15, 23, 42, 0.12)" }} />
             {models.map((model, index) => (
               <Line
                 key={model}
@@ -25,6 +25,7 @@ export function SentimentLineChart({ data, models }: Props) {
                 type="monotone"
                 stroke={palette[index % palette.length]}
                 strokeWidth={3}
+                dot={false}
               />
             ))}
           </LineChart>

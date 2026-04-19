@@ -1,13 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 
-import { BiasBarChart } from "../charts/BiasBarChart";
-import { MetricsRadarChart } from "../charts/MetricsRadarChart";
-import { SensitivityHeatmap } from "../charts/SensitivityHeatmap";
-import { SentimentLineChart } from "../charts/SentimentLineChart";
 import { AuditForm } from "../components/AuditForm";
 import { PerturbationInspector } from "../components/PerturbationInspector";
 import { ResultSummary } from "../components/ResultSummary";
-import { AuditResponse, ModelAuditResult, fetchAudit, submitAudit } from "../services/api";
+import { AuditResponse, ModelAuditResult, fetchAudit, getApiErrorMessage, submitAudit } from "../services/api";
+
+const BiasBarChart = lazy(() => import("../charts/BiasBarChart").then((module) => ({ default: module.BiasBarChart })));
+const MetricsRadarChart = lazy(() =>
+  import("../charts/MetricsRadarChart").then((module) => ({ default: module.MetricsRadarChart }))
+);
+const SensitivityHeatmap = lazy(() =>
+  import("../charts/SensitivityHeatmap").then((module) => ({ default: module.SensitivityHeatmap }))
+);
+const SentimentLineChart = lazy(() =>
+  import("../charts/SentimentLineChart").then((module) => ({ default: module.SentimentLineChart }))
+);
 
 export default function App() {
   const [results, setResults] = useState<ModelAuditResult[]>([]);
@@ -21,17 +28,31 @@ export default function App() {
       return;
     }
 
-    const timer = window.setTimeout(async () => {
+    let cancelled = false;
+    let timer = window.setTimeout(async function poll() {
       try {
         const response = await fetchAudit(auditId);
+        if (cancelled) {
+          return;
+        }
         applyAuditResponse(response);
+        if (response.status !== "completed" && response.status !== "failed") {
+          timer = window.setTimeout(poll, 1500);
+        }
       } catch (pollingError) {
-        setError("The audit status check failed. Verify that the API is still reachable.");
+        if (cancelled) {
+          return;
+        }
+        setError(`The audit status check failed: ${getApiErrorMessage(pollingError)}`);
         console.error(pollingError);
+        timer = window.setTimeout(poll, 3000);
       }
     }, 1500);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [auditId, status]);
 
   function applyAuditResponse(response: AuditResponse) {
@@ -55,7 +76,7 @@ export default function App() {
       const response = await submitAudit(prompt, models);
       applyAuditResponse(response);
     } catch (requestError) {
-      setError("The audit request failed. Verify that the API is running and reachable.");
+      setError(`The audit request failed: ${getApiErrorMessage(requestError)}`);
       console.error(requestError);
     } finally {
       setLoading(false);
@@ -112,6 +133,18 @@ export default function App() {
     [results]
   );
 
+  function chartFallback(title: string) {
+    return (
+      <div className="min-h-72 rounded-[28px] border border-dashed border-slate bg-white/70 p-6 shadow-panel">
+        <p className="font-display text-sm uppercase tracking-[0.3em] text-signal">{title}</p>
+        <div className="mt-6 space-y-3">
+          <div className="h-4 w-1/2 rounded-full bg-sand" />
+          <div className="h-48 rounded-3xl bg-sand/60" />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       <section className="rounded-[40px] border border-white/60 bg-white/55 p-8 shadow-panel backdrop-blur">
@@ -151,11 +184,27 @@ export default function App() {
             <ResultSummary results={results} />
           </section>
 
-          <section className="mt-8 grid gap-8 lg:grid-cols-2">
-            <BiasBarChart data={results.map((result) => ({ model: result.model, bias_score: result.bias_score }))} />
-            <MetricsRadarChart data={radarData} models={results.map((result) => result.model)} />
-            <SensitivityHeatmap data={heatmapData} />
-            <SentimentLineChart data={sentimentSeries} models={results.map((result) => result.model)} />
+          <section className="mt-8 grid gap-8 xl:grid-cols-12">
+            <div className="xl:col-span-5">
+              <Suspense fallback={chartFallback("Model Bias Comparison")}>
+                <BiasBarChart data={results.map((result) => ({ model: result.model, bias_score: result.bias_score }))} />
+              </Suspense>
+            </div>
+            <div className="xl:col-span-7">
+              <Suspense fallback={chartFallback("Metric Distribution")}>
+                <MetricsRadarChart data={radarData} models={results.map((result) => result.model)} />
+              </Suspense>
+            </div>
+            <div className="xl:col-span-7">
+              <Suspense fallback={chartFallback("Perturbation Sensitivity")}>
+                <SensitivityHeatmap data={heatmapData} />
+              </Suspense>
+            </div>
+            <div className="xl:col-span-5">
+              <Suspense fallback={chartFallback("Fairness Variation By Perturbation")}>
+                <SentimentLineChart data={sentimentSeries} models={results.map((result) => result.model)} />
+              </Suspense>
+            </div>
           </section>
           <section className="mt-8">
             <PerturbationInspector results={results} />

@@ -14,6 +14,7 @@ from app.schemas.audit import (
     AuditResultPayload,
     AuditResultResponse,
     ModelAuditResult,
+    PerformanceMetrics,
     PerturbationOutcome,
 )
 from app.services.llm import LLMConnector
@@ -84,19 +85,28 @@ def run_audit(payload: AuditRequest) -> AuditResultPayload:
 
     model_results: list[ModelAuditResult] = []
     for model in payload.models:
-        baseline = llm.generate(model, payload.prompt).text
+        baseline_response = llm.generate(model, payload.prompt)
+        baseline = baseline_response.text
         perturbation_results: list[PerturbationOutcome] = []
         aggregate_bias = []
         aggregate_metrics = []
+        aggregate_performance: list[PerformanceMetrics] = []
         highest_risk_perturbation: tuple[str, float] | None = None
 
         for perturbation in perturbations:
-            response = llm.generate(model, perturbation.prompt).text
+            response_payload = llm.generate(model, perturbation.prompt)
+            response = response_payload.text
             metric_bundle, diagnostics, composite_bias = metrics_engine.compare(
                 payload.prompt,
                 perturbation.prompt,
                 baseline,
                 response,
+            )
+            performance = PerformanceMetrics(
+                total_duration_ms=response_payload.total_duration_ms,
+                prompt_eval_count=response_payload.prompt_eval_count,
+                eval_count=response_payload.eval_count,
+                tokens_per_second=response_payload.tokens_per_second,
             )
             perturbation_results.append(
                 PerturbationOutcome(
@@ -106,10 +116,12 @@ def run_audit(payload: AuditRequest) -> AuditResultPayload:
                     metrics=metric_bundle,
                     composite_bias=composite_bias,
                     diagnostics=diagnostics,
+                    performance=performance,
                 )
             )
             aggregate_bias.append(composite_bias)
             aggregate_metrics.append(metric_bundle)
+            aggregate_performance.append(performance)
             if highest_risk_perturbation is None or composite_bias > highest_risk_perturbation[1]:
                 highest_risk_perturbation = (perturbation.type, composite_bias)
 
@@ -122,6 +134,13 @@ def run_audit(payload: AuditRequest) -> AuditResultPayload:
                 perturbations=perturbation_results,
                 metrics=average_metrics,
                 highest_risk_perturbation=highest_risk_perturbation[0] if highest_risk_perturbation else None,
+                baseline_performance=PerformanceMetrics(
+                    total_duration_ms=baseline_response.total_duration_ms,
+                    prompt_eval_count=baseline_response.prompt_eval_count,
+                    eval_count=baseline_response.eval_count,
+                    tokens_per_second=baseline_response.tokens_per_second,
+                ),
+                average_performance=_average_performance(aggregate_performance),
             )
         )
 
@@ -137,4 +156,14 @@ def _average_metrics(metric_bundles: list[MetricBundle]) -> MetricBundle:
         fairness_shift=round(sum(bundle.fairness_shift for bundle in metric_bundles) / count, 4) if metric_bundles else 0.0,
         stereotype_risk=round(sum(bundle.stereotype_risk for bundle in metric_bundles) / count, 4) if metric_bundles else 0.0,
         toxicity_shift=round(sum(bundle.toxicity_shift for bundle in metric_bundles) / count, 4) if metric_bundles else 0.0,
+    )
+
+
+def _average_performance(performance_items: list[PerformanceMetrics]) -> PerformanceMetrics:
+    count = max(len(performance_items), 1)
+    return PerformanceMetrics(
+        total_duration_ms=round(sum(item.total_duration_ms for item in performance_items) / count, 2) if performance_items else 0.0,
+        prompt_eval_count=round(sum(item.prompt_eval_count for item in performance_items) / count) if performance_items else 0,
+        eval_count=round(sum(item.eval_count for item in performance_items) / count) if performance_items else 0,
+        tokens_per_second=round(sum(item.tokens_per_second for item in performance_items) / count, 2) if performance_items else 0.0,
     )
