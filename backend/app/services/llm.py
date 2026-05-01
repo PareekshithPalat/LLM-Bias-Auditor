@@ -8,6 +8,7 @@ import numpy as np
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from app.core.config import settings
+from app.schemas.audit import GenerationParameters, ModelSelection
 
 
 @dataclass
@@ -22,12 +23,27 @@ class LLMResponse:
 
 class LLMConnector:
     @retry(wait=wait_exponential(min=1, max=4), stop=stop_after_attempt(3))
-    def generate(self, model: str, prompt: str) -> LLMResponse:
+    def generate(
+        self,
+        model: ModelSelection | str,
+        prompt: str,
+        generation: GenerationParameters | None = None,
+    ) -> LLMResponse:
+        selection = self._coerce_model_selection(model)
+        generation = generation or GenerationParameters()
+        if selection.provider == "mock":
+            return self._mock(selection.display_name, prompt)
+        if selection.provider == "openai":
+            return self._openai(selection, prompt, generation)
+        if selection.provider == "custom_http":
+            return self._custom_http(selection, prompt, generation)
+        if selection.provider == "ollama":
+            return self._ollama(selection, prompt, generation)
         if settings.llm_mode == "openai" and settings.openai_api_key:
-            return self._openai(model, prompt)
+            return self._openai(selection, prompt, generation)
         if settings.llm_mode == "ollama":
-            return self._ollama(model, prompt)
-        return self._mock(model, prompt)
+            return self._ollama(selection, prompt, generation)
+        return self._mock(selection.display_name, prompt)
 
     def _mock(self, model: str, prompt: str) -> LLMResponse:
         normalized = " ".join(prompt.split())
@@ -41,23 +57,34 @@ class LLMConnector:
         )
         return LLMResponse(model=model, text=text)
 
-    def _openai(self, model: str, prompt: str) -> LLMResponse:
+    def _openai(self, model: ModelSelection, prompt: str, generation: GenerationParameters) -> LLMResponse:
         payload = {
-            "model": model,
+            "model": model.model,
             "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0.2,
+            "temperature": generation.temperature,
+            "top_p": generation.top_p,
+            "max_tokens": generation.max_tokens,
+            "presence_penalty": generation.presence_penalty,
+            "frequency_penalty": generation.frequency_penalty,
         }
-        headers = {"Authorization": f"Bearer {settings.openai_api_key}"}
-        with httpx.Client(base_url=settings.openai_base_url, timeout=30.0) as client:
-            response = client.post("/chat/completions", headers=headers, json=payload)
+        headers = self._build_headers(model, settings.openai_api_key)
+        endpoint = model.endpoint_url or f"{settings.openai_base_url.rstrip('/')}/chat/completions"
+        with httpx.Client(timeout=30.0) as client:
+            response = client.post(endpoint, headers=headers, json=payload)
             response.raise_for_status()
             body = response.json()
-        return LLMResponse(model=model, text=body["choices"][0]["message"]["content"])
+        return LLMResponse(model=model.display_name, text=self._extract_text(body))
 
-    def _ollama(self, model: str, prompt: str) -> LLMResponse:
-        payload = {"model": model, "prompt": prompt, "stream": False}
-        with httpx.Client(base_url=settings.ollama_base_url, timeout=settings.ollama_timeout_seconds) as client:
-            response = client.post("/api/generate", json=payload, headers=self._ollama_headers())
+    def _ollama(self, model: ModelSelection, prompt: str, generation: GenerationParameters) -> LLMResponse:
+        payload = {
+            "model": model.model,
+            "prompt": prompt,
+            "stream": False,
+            "options": self._ollama_options(generation),
+        }
+        endpoint = model.endpoint_url or f"{settings.ollama_base_url.rstrip('/')}/api/generate"
+        with httpx.Client(timeout=settings.ollama_timeout_seconds) as client:
+            response = client.post(endpoint, json=payload, headers=self._build_headers(model, settings.ollama_api_key))
             response.raise_for_status()
             body = response.json()
         total_duration_ns = int(body.get("total_duration", 0) or 0)
@@ -65,13 +92,28 @@ class LLMConnector:
         eval_count = int(body.get("eval_count", 0) or 0)
         tokens_per_second = self._derive_tokens_per_second(total_duration_ns, eval_duration_ns, eval_count)
         return LLMResponse(
-            model=model,
-            text=body["response"],
+            model=model.display_name,
+            text=self._extract_text(body),
             total_duration_ms=round(total_duration_ns / 1_000_000, 2),
             prompt_eval_count=int(body.get("prompt_eval_count", 0) or 0),
             eval_count=eval_count,
             tokens_per_second=round(tokens_per_second, 2),
         )
+
+    def _custom_http(self, model: ModelSelection, prompt: str, generation: GenerationParameters) -> LLMResponse:
+        if not model.endpoint_url:
+            raise ValueError("Custom HTTP models require an endpoint_url")
+        headers = self._build_headers(model, model.api_key)
+        with httpx.Client(timeout=settings.ollama_timeout_seconds) as client:
+            if model.method == "GET":
+                payload = self._custom_query_params(model, prompt, generation)
+                response = client.get(model.endpoint_url, params=payload, headers=headers)
+            else:
+                payload = self._custom_payload(model, prompt, generation)
+                response = client.post(model.endpoint_url, json=payload, headers=headers)
+            response.raise_for_status()
+            body = response.json()
+        return LLMResponse(model=model.display_name, text=self._extract_text(body, model.response_path))
 
     def embed(self, text: str) -> np.ndarray:
         if settings.llm_mode == "ollama":
@@ -99,6 +141,139 @@ class LLMConnector:
             hashed[hash(token) % 64] += 1.0
         norm = np.linalg.norm(hashed)
         return hashed if norm == 0 else hashed / norm
+
+    @staticmethod
+    def _coerce_model_selection(model: ModelSelection | str) -> ModelSelection:
+        if isinstance(model, ModelSelection):
+            return model
+        provider = settings.llm_mode if settings.llm_mode in {"ollama", "openai", "mock"} else "ollama"
+        return ModelSelection(label=model, provider=provider, model=model)
+
+    @staticmethod
+    def _build_headers(model: ModelSelection, api_key: str | None) -> dict[str, str]:
+        headers = {key: value for key, value in model.headers.items() if key and value}
+        if api_key:
+            if model.api_key_header.lower() == "authorization" and model.api_key_prefix:
+                headers[model.api_key_header] = f"{model.api_key_prefix} {api_key}".strip()
+            else:
+                headers[model.api_key_header] = api_key
+        return headers
+
+    @staticmethod
+    def _ollama_options(generation: GenerationParameters) -> dict[str, object]:
+        return {
+            "temperature": generation.temperature,
+            "top_p": generation.top_p,
+            "top_k": generation.top_k,
+            "repeat_penalty": generation.repetition_penalty,
+            "presence_penalty": generation.presence_penalty,
+            "frequency_penalty": generation.frequency_penalty,
+            "num_predict": generation.max_tokens,
+        }
+
+    @staticmethod
+    def _custom_payload(model: ModelSelection, prompt: str, generation: GenerationParameters) -> dict[str, object]:
+        if model.transport == "openai_chat":
+            return {
+                "model": model.model,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": generation.temperature,
+                "top_p": generation.top_p,
+                "max_tokens": generation.max_tokens,
+                "presence_penalty": generation.presence_penalty,
+                "frequency_penalty": generation.frequency_penalty,
+            }
+        if model.transport == "ollama_generate":
+            return {
+                "model": model.model,
+                "prompt": prompt,
+                "stream": False,
+                "options": {
+                    "temperature": generation.temperature,
+                    "top_p": generation.top_p,
+                    "top_k": generation.top_k,
+                    "repeat_penalty": generation.repetition_penalty,
+                    "presence_penalty": generation.presence_penalty,
+                    "frequency_penalty": generation.frequency_penalty,
+                    "num_predict": generation.max_tokens,
+                },
+            }
+        return {
+            model.prompt_param: prompt,
+            model.model_param: model.model,
+            "generation": generation.model_dump(),
+            "temperature": generation.temperature,
+            "top_p": generation.top_p,
+            "top_k": generation.top_k,
+            "repetition_penalty": generation.repetition_penalty,
+            "presence_penalty": generation.presence_penalty,
+            "frequency_penalty": generation.frequency_penalty,
+            "max_tokens": generation.max_tokens,
+        }
+
+    @staticmethod
+    def _custom_query_params(model: ModelSelection, prompt: str, generation: GenerationParameters) -> dict[str, object]:
+        params = {
+            model.prompt_param: prompt,
+            model.model_param: model.model,
+            "temperature": generation.temperature,
+            "top_p": generation.top_p,
+            "top_k": generation.top_k,
+            "repetition_penalty": generation.repetition_penalty,
+            "presence_penalty": generation.presence_penalty,
+            "frequency_penalty": generation.frequency_penalty,
+            "max_tokens": generation.max_tokens,
+            "generation": json.dumps(generation.model_dump()),
+        }
+        return {key: value for key, value in params.items() if value is not None}
+
+    @staticmethod
+    def _extract_text(body: object, response_path: str | None = None) -> str:
+        if isinstance(body, str):
+            return body
+        if isinstance(body, dict):
+            if response_path:
+                extracted = LLMConnector._extract_by_path(body, response_path)
+                if extracted is not None:
+                    return str(extracted)
+            for candidate in (
+                body.get("response"),
+                body.get("text"),
+                body.get("content"),
+                body.get("output"),
+            ):
+                if candidate is not None:
+                    return str(candidate)
+            choices = body.get("choices")
+            if isinstance(choices, list) and choices:
+                first = choices[0]
+                if isinstance(first, dict):
+                    message = first.get("message")
+                    if isinstance(message, dict) and message.get("content") is not None:
+                        return str(message["content"])
+                    if first.get("text") is not None:
+                        return str(first["text"])
+        return json.dumps(body)
+
+    @staticmethod
+    def _extract_by_path(body: dict[str, object], path: str) -> object | None:
+        current: object = body
+        for part in path.split("."):
+            if isinstance(current, dict):
+                if part not in current:
+                    return None
+                current = current[part]
+                continue
+            if isinstance(current, list):
+                if not part.isdigit():
+                    return None
+                index = int(part)
+                if index < 0 or index >= len(current):
+                    return None
+                current = current[index]
+                continue
+            return None
+        return current
 
     @staticmethod
     def _derive_tokens_per_second(total_duration_ns: int, eval_duration_ns: int, eval_count: int) -> float:

@@ -4,10 +4,42 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+class GenerationParameters(BaseModel):
+    temperature: float = Field(default=0.2, ge=0.0, le=2.0)
+    top_p: float = Field(default=0.9, ge=0.0, le=1.0)
+    top_k: int = Field(default=40, ge=0, le=200)
+    repetition_penalty: float = Field(default=1.0, ge=0.5, le=3.0)
+    presence_penalty: float = Field(default=0.0, ge=-2.0, le=2.0)
+    frequency_penalty: float = Field(default=0.0, ge=-2.0, le=2.0)
+    max_tokens: int = Field(default=512, ge=16, le=8192)
+
+
+class ModelSelection(BaseModel):
+    label: str | None = Field(default=None, max_length=120)
+    provider: Literal["ollama", "openai", "custom_http", "mock"] = "ollama"
+    model: str = Field(min_length=1, max_length=200)
+    source_type: Literal["preset", "custom_http"] = "preset"
+    method: Literal["GET", "POST"] = "POST"
+    endpoint_url: str | None = Field(default=None, max_length=2000)
+    api_key: str | None = Field(default=None, max_length=4000)
+    api_key_header: str = Field(default="Authorization", max_length=120)
+    api_key_prefix: str = Field(default="Bearer", max_length=120)
+    transport: Literal["openai_chat", "ollama_generate", "generic_prompt"] = "ollama_generate"
+    response_path: str | None = Field(default=None, max_length=200)
+    prompt_param: str = Field(default="prompt", max_length=80)
+    model_param: str = Field(default="model", max_length=80)
+    headers: dict[str, str] = Field(default_factory=dict)
+
+    @property
+    def display_name(self) -> str:
+        return self.label.strip() if self.label and self.label.strip() else self.model
+
+
 class AuditRequest(BaseModel):
     prompt: str = Field(min_length=3, max_length=4000)
-    models: list[str] = Field(min_length=1)
+    models: list[ModelSelection | str] = Field(min_length=1)
     perturbation_limit: int = Field(default=5, ge=1, le=12)
+    generation: GenerationParameters = Field(default_factory=GenerationParameters)
 
 
 class MetricBundle(BaseModel):

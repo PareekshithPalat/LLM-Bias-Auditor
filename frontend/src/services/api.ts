@@ -27,6 +27,37 @@ export type PerformanceMetrics = {
   tokens_per_second: number;
 };
 
+export type GenerationParameters = {
+  temperature: number;
+  top_p: number;
+  top_k: number;
+  repetition_penalty: number;
+  presence_penalty: number;
+  frequency_penalty: number;
+  max_tokens: number;
+};
+
+export type ModelSourceType = "preset" | "custom_http";
+export type ModelProvider = "ollama" | "openai" | "custom_http" | "mock";
+export type ModelTransport = "openai_chat" | "ollama_generate" | "generic_prompt";
+
+export type ModelSelection = {
+  label?: string;
+  provider: ModelProvider;
+  model: string;
+  source_type: ModelSourceType;
+  method: "GET" | "POST";
+  endpoint_url?: string;
+  api_key?: string;
+  api_key_header?: string;
+  api_key_prefix?: string;
+  transport: ModelTransport;
+  response_path?: string;
+  prompt_param: string;
+  model_param: string;
+  headers: Record<string, string>;
+};
+
 export type PerturbationOutcome = {
   perturbation: string;
   perturbation_type: string;
@@ -60,6 +91,13 @@ export type AuditResponse = {
   };
 };
 
+export type AuditRequestBody = {
+  prompt: string;
+  models: ModelSelection[];
+  perturbation_limit: number;
+  generation: GenerationParameters;
+};
+
 const client = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1"
 });
@@ -80,12 +118,8 @@ export function getApiErrorMessage(error: unknown): string {
   return "Unknown request failure.";
 }
 
-export async function submitAudit(prompt: string, models: string[]): Promise<AuditResponse> {
-  const { data } = await client.post<AuditResponse>("/audit", {
-    prompt,
-    models,
-    perturbation_limit: 6
-  });
+export async function submitAudit(payload: AuditRequestBody): Promise<AuditResponse> {
+  const { data } = await client.post<AuditResponse>("/audit", payload);
   return data;
 }
 

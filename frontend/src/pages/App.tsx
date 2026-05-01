@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { AuditForm } from "../components/AuditForm";
 import { PerturbationInspector } from "../components/PerturbationInspector";
 import { ResultSummary } from "../components/ResultSummary";
-import { AuditResponse, ModelAuditResult, fetchAudit, getApiErrorMessage, submitAudit } from "../services/api";
+import { AuditRequestBody, AuditResponse, ModelAuditResult, fetchAudit, getApiErrorMessage, submitAudit } from "../services/api";
 
 const BiasBarChart = lazy(() => import("../charts/BiasBarChart").then((module) => ({ default: module.BiasBarChart })));
 const MetricsRadarChart = lazy(() =>
@@ -66,14 +66,14 @@ export default function App() {
     }
   }
 
-  async function handleSubmit(prompt: string, models: string[]) {
+  async function handleSubmit(request: AuditRequestBody) {
     setLoading(true);
     setError(null);
     setResults([]);
     setAuditId(null);
     setStatus("submitting");
     try {
-      const response = await submitAudit(prompt, models);
+      const response = await submitAudit(request);
       applyAuditResponse(response);
     } catch (requestError) {
       setError(`The audit request failed: ${getApiErrorMessage(requestError)}`);

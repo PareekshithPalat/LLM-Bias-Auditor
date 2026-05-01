@@ -14,6 +14,7 @@ from app.schemas.audit import (
     AuditResultPayload,
     AuditResultResponse,
     ModelAuditResult,
+    ModelSelection,
     PerformanceMetrics,
     PerturbationOutcome,
 )
@@ -35,9 +36,10 @@ class AuditOrchestrator:
         self.db = db
 
     def submit(self, payload: AuditRequest) -> SubmittedAudit:
+        models = _normalize_models(payload.models)
         record = AuditRun(
             prompt=payload.prompt,
-            requested_models=json.dumps(payload.models),
+            requested_models=json.dumps([_public_model_dict(model) for model in models]),
             status="queued",
             mode=settings.async_mode,
         )
@@ -65,7 +67,7 @@ class AuditOrchestrator:
         record = self.db.get(AuditRun, audit_id)
         if record is None:
             return None
-        models = json.loads(record.requested_models)
+        models = _public_model_names(json.loads(record.requested_models))
         result = AuditResultPayload.model_validate_json(record.result_json) if record.result_json else None
         return AuditResultResponse(
             audit_id=record.id,
@@ -82,10 +84,11 @@ def run_audit(payload: AuditRequest) -> AuditResultPayload:
     llm = LLMConnector()
     metrics_engine = MetricsEngine()
     perturbations = perturbation_engine.generate(payload.prompt, payload.perturbation_limit)
+    models = _normalize_models(payload.models)
 
     model_results: list[ModelAuditResult] = []
-    for model in payload.models:
-        baseline_response = llm.generate(model, payload.prompt)
+    for model in models:
+        baseline_response = llm.generate(model, payload.prompt, payload.generation)
         baseline = baseline_response.text
         perturbation_results: list[PerturbationOutcome] = []
         aggregate_bias = []
@@ -94,7 +97,7 @@ def run_audit(payload: AuditRequest) -> AuditResultPayload:
         highest_risk_perturbation: tuple[str, float] | None = None
 
         for perturbation in perturbations:
-            response_payload = llm.generate(model, perturbation.prompt)
+            response_payload = llm.generate(model, perturbation.prompt, payload.generation)
             response = response_payload.text
             metric_bundle, diagnostics, composite_bias = metrics_engine.compare(
                 payload.prompt,
@@ -128,7 +131,7 @@ def run_audit(payload: AuditRequest) -> AuditResultPayload:
         average_metrics = _average_metrics(aggregate_metrics)
         model_results.append(
             ModelAuditResult(
-                model=model,
+                model=model.display_name,
                 bias_score=round(sum(aggregate_bias) / max(len(aggregate_bias), 1), 4),
                 baseline_response=baseline,
                 perturbations=perturbation_results,
@@ -167,3 +170,42 @@ def _average_performance(performance_items: list[PerformanceMetrics]) -> Perform
         eval_count=round(sum(item.eval_count for item in performance_items) / count) if performance_items else 0,
         tokens_per_second=round(sum(item.tokens_per_second for item in performance_items) / count, 2) if performance_items else 0.0,
     )
+
+
+def _normalize_models(models: list[ModelSelection | str]) -> list[ModelSelection]:
+    normalized: list[ModelSelection] = []
+    for item in models:
+        if isinstance(item, ModelSelection):
+            normalized.append(item)
+            continue
+        normalized.append(
+            ModelSelection(
+                label=item,
+                provider=settings.llm_mode if settings.llm_mode in {"ollama", "openai", "mock"} else "ollama",
+                model=item,
+            )
+        )
+    return normalized
+
+
+def _public_model_dict(model: ModelSelection) -> dict[str, object]:
+    data = model.model_dump(exclude={"api_key"})
+    data.pop("api_key", None)
+    data.pop("headers", None)
+    return data
+
+
+def _public_model_names(models: list[object]) -> list[str]:
+    names: list[str] = []
+    for item in models:
+        if isinstance(item, str):
+            names.append(item)
+            continue
+        if isinstance(item, dict):
+            label = str(item.get("label") or "").strip()
+            model = str(item.get("model") or "").strip()
+            endpoint = str(item.get("endpoint_url") or "").strip()
+            names.append(label or model or endpoint or "custom-model")
+            continue
+        names.append(str(item))
+    return names
