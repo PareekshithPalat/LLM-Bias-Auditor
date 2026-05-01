@@ -1,4 +1,4 @@
-# LLM Bias Auditor - Fail Safe Version 1.0
+# LLM Bias Auditor  1.0
 
 Fail Safe Version 1.0 is a preserved snapshot of the original Dockerized LLM Bias Auditor prototype. This branch exists as a stable recovery point before the main branch is replaced with the newer local implementation.
 
@@ -264,6 +264,3 @@ Before exposing this version publicly:
 - Model quality depends heavily on configured providers and judge models.
 - Docker defaults are development-oriented.
 
-## Branch Status
-
-This branch is intentionally preserved as `Fail-Safe-Version-1.0`. Future development should happen on `main` or feature branches unless specifically maintaining this baseline.
